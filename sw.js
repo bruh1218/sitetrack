@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever you upload changed files.
-const VERSION = "sitetrack-v4";
+const VERSION = "sitetrack-v6";
 const FILES = [
   "./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",

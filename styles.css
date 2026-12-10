@@ -299,3 +299,38 @@ body.editing .toast{bottom:calc(var(--dock-h,190px) + 12px)}
 .listbtn:disabled{opacity:.5;cursor:default}
 .listbtn.danger b{color:var(--danger)}
 .tips{margin:0;padding-left:18px;font-size:.88rem;display:flex;flex-direction:column;gap:4px;color:var(--ink-2)}
+
+
+/* site photos & print-to-pdf */
+.cam-btn{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:var(--sheet);border-radius:7px;padding:0 9px;min-height:34px;font-size:.78rem;font-weight:600;color:var(--ink);white-space:nowrap}
+.cam-btn svg{width:16px;height:16px;flex:none}
+.cam-btn.has{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.checkcam{border:0;border-left:1px solid var(--line);background:transparent;padding:0 10px;display:inline-flex;align-items:center;gap:4px;font-size:.76rem;font-family:var(--f-mono);color:var(--ink-2);white-space:nowrap}
+.checkcam.has{color:var(--accent);font-weight:600}
+.checkcam svg{width:17px;height:17px;flex:none}
+.photogrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:600px){.photogrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.photocard{border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--paper);display:flex;flex-direction:column;text-align:left;padding:0}
+.photocard img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:var(--soft)}
+.photocard .pmeta{padding:7px 9px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.photocard .pmeta b{font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.photocard .pmeta span{font-size:.73rem;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lightbox{position:fixed;inset:0;z-index:55;background:#0b1117;color:#fff;display:flex;flex-direction:column;padding:max(12px,env(safe-area-inset-top,0px)) 14px max(14px,env(safe-area-inset-bottom,0px));gap:10px}
+.lightbox .lbtop{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.lightbox .lbimg{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.lightbox .lbimg img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px}
+.lightbox .lbcap{width:100%;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:8px;padding:9px 11px;font-size:.9rem}
+.lightbox .lbcap::placeholder{color:rgba(255,255,255,.6)}
+.lightbox .btn{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.28)}
+.lightbox .btn.danger{color:#ff9e96;border-color:rgba(255,158,150,.45)}
+
+@media print{
+  :root,:root[data-theme="dark"]{--paper:#fff;--sheet:#fff;--ink:#111;--ink-2:#444;--line:#ccc;--soft:#f2f4f6;--accent:#1D4F91;--warn-bg:#fff8e6;--warn-ink:#553300;color-scheme:light}
+  body{background:#fff;padding:0;font-size:12pt}
+  body::before,nav.tabs,#samplebar,#toastroot,#editdock,#moreroot,#sheetroot,#modalroot,.seg,.unitbar,.noprint,#hdone{display:none!important}
+  header.top{position:static;border-bottom:2px solid #111}
+  .wrap{max-width:none;padding:0}
+  .panel,.tablewrap{border-color:#ccc;break-inside:avoid}
+  .photogrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .photocard{break-inside:avoid;border:1px solid #bbb;background:#fff}
+}

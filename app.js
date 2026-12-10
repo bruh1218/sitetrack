@@ -68,6 +68,8 @@ const ICON={
   prev:'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>',
   next:'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>',
   plus:'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  cam:'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+  print:'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
 };
 
 /* ---------- state ---------- */
@@ -75,8 +77,8 @@ const S={pid:null,project:null,sheetImages:{},progressByUnit:{},mode:"loading",r
 const UI={
   view:"units",unitId:null,sheetId:null,zoom:1,layers:new Set(ORDER),edit:false,addType:null,pending:null,sel:null,sheet:null,
   drawStatus:null,boqStatus:null,boqFound:null,confirm:null,drag:null,labels:0,more:false,lastSize:{},labelUndo:false,
-  reportScope:"all",blockFilter:"all",stageFilter:"all",lotModal:null,dateModal:null,pdfPending:null,
-  lastTickUndo:null,lastBoqUndo:null,lastLotUndo:null,dateMemory:{},openCat:null,
+  reportScope:"all",blockFilter:"all",stageFilter:"all",lotModal:null,dateModal:null,photoModal:null,photoView:null,pdfPending:null,
+  lastTickUndo:null,lastBoqUndo:null,lastLotUndo:null,lastPhotoUndo:null,dateMemory:{},openCat:null,printMode:false,
   tipSeen:(()=>{try{return localStorage.getItem("st:tip-edit")==="1"}catch(e){return false}})()
 };
 
@@ -246,9 +248,9 @@ function sampleData(){
   };
   const project={
     sample:true,version:2,name:"Sample: 57 sqm Townhouse (Phase 1)",location:"Block 1 · 2-Storey Townhouse Model",
-    currency:"PHP",startDate:"2026-10-12",lastBackupAt:0,
+    currency:"PHP",startDate:"2026-10-12",lastBackupAt:0,stampPhotos:true,
     sheets:[{id:sh1,name:"Foundation Plan",w:800,h:1000},{id:sh2,name:"2F Framing & Slab",w:800,h:1000}],
-    elements:els,enabledTrades:TRADE_ORDER.slice(),boq,units,updatedAt:0
+    elements:els,enabledTrades:TRADE_ORDER.slice(),boq,units,photos:[],updatedAt:0
   };
   const sheetImages={[sh1]:svgSampleFoundation(),[sh2]:svgSampleSecondFloor()};
   return {project,sheetImages,progressByUnit};
@@ -477,6 +479,8 @@ function migrateRecord(rec,pid){
   if(!rec||!rec.project)return null;
   const rawP=rec.project;
   if(rawP.version===2&&Array.isArray(rawP.sheets)&&Array.isArray(rawP.units)){
+    if(!Array.isArray(rawP.photos))rawP.photos=[];
+    if(rawP.stampPhotos==null)rawP.stampPhotos=true;
     return {project:rawP,progressByUnit:rec.progressByUnit||{},imagesToLoad:true,migratedImages:null};
   }
   const shId=uid("sh");
@@ -490,9 +494,9 @@ function migrateRecord(rec,pid){
   Object.keys(oldProg).forEach(k=>{if(oldProg[k]&&oldProg[k].acts)elsProg[k]={acts:oldProg[k].acts}});
   const project={
     sample:!!rawP.sample,version:2,name:rawP.name||"Project",location:rawP.location||"",
-    currency:rawP.currency||"",startDate:rawP.startDate||today(),lastBackupAt:rawP.lastBackupAt||0,
+    currency:rawP.currency||"",startDate:rawP.startDate||today(),lastBackupAt:rawP.lastBackupAt||0,stampPhotos:true,
     sheets,elements,enabledTrades:Array.isArray(rawP.enabledTrades)?rawP.enabledTrades:[],
-    boq:rawP.boq||[],units,updatedAt:rawP.updatedAt||Date.now()
+    boq:rawP.boq||[],units,photos:[],updatedAt:rawP.updatedAt||Date.now()
   };
   const migratedImages=d?{[shId]:{src:d.src,w:d.w||1000,h:d.h||1000,name:d.name||"Plan"}}:{};
   return {project,progressByUnit:{[unitId]:{els:elsProg,trades:{},manual:{}}},imagesToLoad:false,migratedImages};
@@ -500,12 +504,13 @@ function migrateRecord(rec,pid){
 function resetUI(){
   HIST.undo.length=0;HIST.redo.length=0;
   UI.more=false;UI.sel=null;UI.sheet=null;UI.edit=false;UI.addType=null;UI.pending=null;UI.confirm=null;
-  UI.boqFound=null;UI.drawStatus=null;UI.boqStatus=null;UI.lotModal=null;UI.dateModal=null;UI.pdfPending=null;
-  UI.lastTickUndo=null;UI.lastBoqUndo=null;UI.lastLotUndo=null;
+  UI.boqFound=null;UI.drawStatus=null;UI.boqStatus=null;UI.lotModal=null;UI.dateModal=null;UI.photoModal=null;UI.photoView=null;UI.pdfPending=null;
+  UI.lastTickUndo=null;UI.lastBoqUndo=null;UI.lastLotUndo=null;UI.lastPhotoUndo=null;
   const us=(S.project&&S.project.units)||[];UI.unitId=us[0]?us[0].id:null;
   const sh=(S.project&&S.project.sheets)||[];UI.sheetId=sh[0]?sh[0].id:null;
 }
 async function openProject(id){
+  revokePhotoUrls();
   const rec=await kvGet("p:"+id);
   const mig=migrateRecord(rec,id);
   S.pid=id;
@@ -536,18 +541,175 @@ async function initStore(){
   S.ready=true;render();
 }
 
+/* ---------- site photo blob storage, compression & stamping ---------- */
+const PHOTO_URLS=new Map();
+function revokePhotoUrls(){
+  PHOTO_URLS.forEach(u=>{if(typeof u==="string"&&u.startsWith("blob:"))URL.revokeObjectURL(u)});
+  PHOTO_URLS.clear();
+}
+async function getPhotoBlob(pid,phId){
+  const v=await kvGet("photo:"+pid+":"+phId);
+  if(v instanceof Blob)return v;
+  if(typeof v==="string"&&/^data:image\//i.test(v))return dataUrlToBlob(v);
+  return null;
+}
+async function getPhotoUrl(pid,phId){
+  if(!pid||!phId)return "";
+  if(PHOTO_URLS.has(phId))return PHOTO_URLS.get(phId);
+  const v=await kvGet("photo:"+pid+":"+phId);
+  if(!v)return "";
+  const url=(v instanceof Blob)?URL.createObjectURL(v):(typeof v==="string"?v:"");
+  if(url)PHOTO_URLS.set(phId,url);
+  return url;
+}
+function hydratePhotos(){
+  const imgs=[...document.querySelectorAll("img[data-photo-src]")];
+  if(!imgs.length||!S.pid)return Promise.resolve();
+  return Promise.all(imgs.map(async img=>{
+    const id=img.dataset.photoSrc;
+    const u=await getPhotoUrl(S.pid,id);
+    if(u&&img.isConnected&&img.dataset.photoSrc===id&&img.src!==u)img.src=u;
+  }));
+}
+function blobToDataUrl(blob){
+  return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(new Error("Read error"));r.readAsDataURL(blob)});
+}
+function dataUrlToBlob(u){
+  const [h,b]=u.split(","),mime=(h.match(/data:([^;]+)/)||[])[1]||"image/jpeg";
+  if(/;base64/.test(h)){const bin=atob(b),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type:mime})}
+  return new Blob([decodeURIComponent(b)],{type:mime});
+}
+function photosFor(unitId,kind,targetId,act){
+  const all=(S.project&&S.project.photos)||[];
+  return all.filter(ph=>{
+    if(unitId&&ph.unitId!==unitId)return false;
+    if(kind==="el"||kind==="trade"){
+      if(ph.kind!==kind||ph.targetId!==targetId)return false;
+      if(act&&ph.act!==act)return false;
+    }
+    return true;
+  }).slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+}
+function unitPhotoCount(unitId){return ((S.project&&S.project.photos)||[]).filter(p=>p.unitId===unitId).length}
+function nowTimeHM(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
+async function processPhotoFile(file,opts){
+  const img=await fileToImage(file);
+  const sw=img.naturalWidth||img.width,sh=img.naturalHeight||img.height;
+  const k=Math.min(1,1280/Math.max(sw,sh));
+  const cw=Math.max(1,Math.round(sw*k)),ch=Math.max(1,Math.round(sh*k));
+  const c=document.createElement("canvas");c.width=cw;c.height=ch;
+  const ctx=c.getContext("2d");
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,cw,ch);ctx.drawImage(img,0,0,cw,ch);
+  if(opts.stamp){
+    const barH=Math.max(38,Math.round(ch*0.068));
+    ctx.fillStyle="rgba(14,20,26,0.78)";
+    ctx.fillRect(0,ch-barH,cw,barH);
+    const left=[opts.unitLabel,opts.targetLabel,opts.act].filter(Boolean).join(" · ");
+    const right=fmtDate(opts.date)+" "+opts.time;
+    const pad=Math.max(12,Math.round(cw*0.02));
+    let fs=Math.max(13,Math.round(barH*0.44));
+    ctx.font=`600 ${fs}px "IBM Plex Sans",Arial,sans-serif`;
+    while(fs>10&&ctx.measureText(left).width+ctx.measureText(right).width+pad*3>cw){
+      fs--;ctx.font=`600 ${fs}px "IBM Plex Sans",Arial,sans-serif`;
+    }
+    ctx.fillStyle="#ffffff";ctx.textBaseline="middle";
+    ctx.textAlign="left";ctx.fillText(left,pad,ch-barH/2,Math.max(60,cw-ctx.measureText(right).width-pad*3));
+    ctx.textAlign="right";ctx.fillText(right,cw-pad,ch-barH/2);
+  }
+  const blob=await new Promise(res=>c.toBlob(res,"image/jpeg",0.74));
+  return blob||dataUrlToBlob(c.toDataURL("image/jpeg",0.74));
+}
+async function addSitePhotos(fileList){
+  if(!fileList||!fileList.length)return;
+  const P=ensureProject();P.photos=P.photos||[];
+  const pm=UI.photoModal||{unitId:activeUnit()&&activeUnit().id,kind:"lot",targetId:"",targetLabel:"",act:""};
+  const u=P.units.find(x=>x.id===pm.unitId)||activeUnit();if(!u)return;
+  const stamp=P.stampPhotos!==false;
+  const dStr=today(),tStr=nowTimeHM();
+  let added=0;
+  toast("Saving photo"+(fileList.length>1?"s":"")+"…");
+  for(const f of [...fileList]){
+    try{
+      const blob=await processPhotoFile(f,{stamp,unitLabel:unitTitle(u),targetLabel:pm.targetLabel,act:pm.act,date:dStr,time:tStr});
+      const id=uid("ph");
+      const stored=idb?blob:await blobToDataUrl(blob);
+      await kvSet("photo:"+S.pid+":"+id,stored);
+      PHOTO_URLS.set(id,URL.createObjectURL(blob));
+      P.photos.push({id,unitId:u.id,kind:pm.kind||"lot",targetId:pm.targetId||"",targetLabel:pm.targetLabel||"",act:pm.act||"",date:dStr,time:tStr,caption:"",stamped:!!stamp,createdAt:Date.now()});
+      added++;
+    }catch(e){}
+  }
+  if(added){
+    if(P.sample)P.sample=false;
+    saveProject(true);render();
+    toast("Added "+added+" site photo"+(added>1?"s":""));
+  }else toast("Could not read that photo file.");
+}
+async function deletePhoto(phId){
+  const P=S.project;if(!P||!P.photos)return;
+  const idx=P.photos.findIndex(p=>p.id===phId);if(idx<0)return;
+  const meta=clone(P.photos[idx]);
+  const blob=await kvGet("photo:"+S.pid+":"+phId);
+  UI.lastPhotoUndo={meta,index:idx,blob};
+  P.photos.splice(idx,1);
+  await kvDel("photo:"+S.pid+":"+phId);
+  const url=PHOTO_URLS.get(phId);if(url&&url.startsWith("blob:"))URL.revokeObjectURL(url);
+  PHOTO_URLS.delete(phId);
+  closePhotoView(false);saveProject(true);render();
+  toast("Photo deleted",{label:"Undo",act:"undoPhoto"});
+}
+async function undoPhoto(){
+  const u=UI.lastPhotoUndo;if(!u||!S.project)return;
+  S.project.photos=S.project.photos||[];
+  S.project.photos.splice(Math.min(u.index,S.project.photos.length),0,u.meta);
+  if(u.blob){
+    await kvSet("photo:"+S.pid+":"+u.meta.id,u.blob);
+    PHOTO_URLS.set(u.meta.id,u.blob instanceof Blob?URL.createObjectURL(u.blob):u.blob);
+  }
+  UI.lastPhotoUndo=null;saveProject(true);render();
+}
+async function shareOrSavePhoto(phId){
+  const P=S.project,ph=P&&(P.photos||[]).find(p=>p.id===phId);if(!ph)return;
+  const blob=await getPhotoBlob(S.pid,phId);if(!blob)return toast("Photo not available.");
+  const u=P.units.find(x=>x.id===ph.unitId);
+  const name=fileSafe([u?unitTitle(u):"",ph.targetLabel,ph.act,ph.date].filter(Boolean).join("-")||"site-photo")+".jpg";
+  try{
+    const file=new File([blob],name,{type:"image/jpeg"});
+    if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+      await navigator.share({title:name,text:ph.caption||"",files:[file]});
+      return;
+    }
+  }catch(e){if(e&&e.name==="AbortError")return}
+  downloadFile(name,blob,"image/jpeg");
+  toast("Photo saved as "+name);
+}
+
 /* ---------- backup import / export with sanitization ---------- */
 function downloadFile(name,data,type){
   const u=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement("a");
   a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);
 }
 const fileSafe=s=>String(s||"project").replace(/[^\w-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,60)||"project";
-function exportBackup(){
+async function exportBackup(includePhotos){
   if(!S.project)return toast("Nothing to export yet.");
   S.project.lastBackupAt=Date.now();saveProject(true);
-  const data={app:"sitetrack",version:2,exportedAt:new Date().toISOString(),project:S.project,sheetImages:S.sheetImages,progressByUnit:S.progressByUnit};
-  downloadFile(fileSafe(S.project.name)+"-"+today()+".sitetrack.json",JSON.stringify(data),"application/json");
-  toast("Project backup saved. Keep it safe or copy to Google Drive.");
+  const projCopy=clone(S.project);
+  let photosData;
+  if(includePhotos){
+    toast("Packaging project with photos…");
+    photosData={};
+    for(const ph of projCopy.photos||[]){
+      const b=await getPhotoBlob(S.pid,ph.id);
+      if(b)photosData[ph.id]=await blobToDataUrl(b);
+    }
+  }else{
+    projCopy.photos=[];
+  }
+  const data={app:"sitetrack",version:2,exportedAt:new Date().toISOString(),project:projCopy,sheetImages:S.sheetImages,progressByUnit:S.progressByUnit};
+  if(photosData)data.photosData=photosData;
+  const suffix=includePhotos?"-with-photos-":"-";
+  downloadFile(fileSafe(S.project.name)+suffix+today()+".sitetrack.json",JSON.stringify(data),"application/json");
+  toast(includePhotos?"Full backup with photos saved.":"Project backup saved. Keep it safe or copy to Google Drive.");
   render();
 }
 const safeDataUrl=u=>typeof u==="string"&&/^data:image\/(png|jpeg|jpg|webp|svg\+xml)[;,]/i.test(u)?u:"";
@@ -644,21 +806,39 @@ function sanitizeImportData(raw){
     }
     progressByUnit[units[0].id]={els:elsP,trades:{},manual:{}};
   }
+  const photos=[],photoBlobs=new Map();
+  const rawPh=Array.isArray(rp.photos)?rp.photos:[];
+  const phData=(raw.photosData&&typeof raw.photosData==="object")?raw.photosData:{};
+  for(const ph of rawPh.slice(0,1000)){
+    if(!ph||typeof ph!=="object")continue;
+    const oldId=String(ph.id||"");
+    const src=safeDataUrl(phData[oldId]);if(!src)continue;
+    const mappedUid=unitIdMap.get(String(ph.unitId||""))||units[0].id;
+    const nid=cleanId(oldId,"ph");
+    const kind=ph.kind==="el"||ph.kind==="trade"?ph.kind:"lot";
+    const tid=kind==="el"?(elIdMap.get(String(ph.targetId||""))||String(ph.targetId||"")):String(ph.targetId||"");
+    photos.push({id:nid,unitId:mappedUid,kind,targetId:tid,targetLabel:String(ph.targetLabel||"").slice(0,40),act:String(ph.act||"").slice(0,40),date:validDate(ph.date),time:String(ph.time||"").slice(0,8),caption:String(ph.caption||"").slice(0,200),stamped:!!ph.stamped,createdAt:num(ph.createdAt)||Date.now()});
+    photoBlobs.set(nid,dataUrlToBlob(src));
+  }
   const project={
     sample:false,version:2,name:String(rp.name||"Imported project").slice(0,80),
     location:String(rp.location||"").slice(0,100),currency:String(rp.currency||"").slice(0,12),
-    startDate:validDate(rp.startDate),lastBackupAt:num(rp.lastBackupAt)||0,
-    sheets,elements,enabledTrades,boq,units,updatedAt:Date.now()
+    startDate:validDate(rp.startDate),lastBackupAt:num(rp.lastBackupAt)||0,stampPhotos:rp.stampPhotos!==false,
+    sheets,elements,enabledTrades,boq,units,photos,updatedAt:Date.now()
   };
-  return {project,sheetImages:sheetImgs,progressByUnit};
+  return {project,sheetImages:sheetImgs,progressByUnit,photoBlobs};
 }
 async function importBackup(file){
   if(!file)return;
   try{
     const o=sanitizeImportData(JSON.parse(await file.text()));
-    persist(true);
+    persist(true);revokePhotoUrls();
     S.pid=newPid();S.project=o.project;S.sheetImages=o.sheetImages;S.progressByUnit=o.progressByUnit;
     for(const sid of Object.keys(S.sheetImages))await kvSet("img:"+S.pid+":"+sid,S.sheetImages[sid]);
+    for(const [pid2,blob] of o.photoBlobs.entries()){
+      const stored=idb?blob:await blobToDataUrl(blob);
+      await kvSet("photo:"+S.pid+":"+pid2,stored);
+    }
     resetUI();persist(true);
     toast("Imported “"+S.project.name+"” on this phone.");location.hash="#units";render();
   }catch(e){toast("Could not import: "+(e.message||e))}
@@ -674,25 +854,29 @@ function loadSample(){
 }
 function ensureProject(){
   if(!S.project){
-    S.project={version:2,name:"New housing project",location:"",currency:"",startDate:today(),lastBackupAt:0,sheets:[],elements:[],enabledTrades:[],boq:[],units:[{id:"u1",block:"Blk 1",lot:"Lot 1",variant:"Standard",mirror:false}],updatedAt:0};
+    S.project={version:2,name:"New housing project",location:"",currency:"",startDate:today(),lastBackupAt:0,stampPhotos:true,sheets:[],elements:[],enabledTrades:[],boq:[],units:[{id:"u1",block:"Blk 1",lot:"Lot 1",variant:"Standard",mirror:false}],photos:[],updatedAt:0};
     UI.unitId="u1";
   }
   if(!S.project.units||!S.project.units.length){
     S.project.units=[{id:"u1",block:"Blk 1",lot:"Lot 1",variant:"Standard",mirror:false}];
     UI.unitId="u1";
   }
+  if(!Array.isArray(S.project.photos))S.project.photos=[];
+  if(S.project.stampPhotos==null)S.project.stampPhotos=true;
   return S.project;
 }
 function startNew(){
-  persist(true);
+  persist(true);revokePhotoUrls();
   S.pid=newPid();S.project=null;ensureProject();S.sheetImages={};S.progressByUnit={};
   resetUI();persist(true);
   toast("New project started. Import your sheets and BOQ.");location.hash="#setup";render();
 }
 async function deleteProject(){
-  const id=S.pid,name=S.project&&S.project.name,sheets=(S.project&&S.project.sheets)||[];
+  const id=S.pid,name=S.project&&S.project.name,sheets=(S.project&&S.project.sheets)||[],photos=(S.project&&S.project.photos)||[];
+  revokePhotoUrls();
   INDEX.list=INDEX.list.filter(x=>x.id!==id);await kvDel("p:"+id);
   for(const sh of sheets)await kvDel("img:"+id+":"+sh.id);
+  for(const ph of photos)await kvDel("photo:"+id+":"+ph.id);
   if(INDEX.list.length)await openProject(INDEX.list[0].id);
   else{S.pid=newPid();S.project=null;S.sheetImages={};S.progressByUnit={};INDEX.current=null;await kvSet("index",clone(INDEX));resetUI();render()}
   toast("Deleted “"+(name||"project")+"”");
@@ -720,8 +904,10 @@ function deleteUnit(unitId){
   const P=S.project;if(!P||P.units.length<=1)return toast("A project needs at least 1 lot.");
   const idx=P.units.findIndex(u=>u.id===unitId);if(idx<0)return;
   const u=P.units[idx];
-  UI.lastLotUndo={unit:clone(u),index:idx,prog:clone(S.progressByUnit[unitId]||null)};
+  const lotPhotos=(P.photos||[]).filter(p=>p.unitId===unitId);
+  UI.lastLotUndo={unit:clone(u),index:idx,prog:clone(S.progressByUnit[unitId]||null),photos:clone(lotPhotos)};
   P.units.splice(idx,1);delete S.progressByUnit[unitId];
+  P.photos=(P.photos||[]).filter(p=>p.unitId!==unitId);
   if(UI.unitId===unitId)UI.unitId=P.units[Math.min(idx,P.units.length-1)].id;
   saveProject(true);render();
   toast("Removed "+unitTitle(u),{label:"Undo",act:"undoLot"});
@@ -1063,11 +1249,12 @@ function reportCsv(PM){
 function bar(p){return `<div class="bar" role="img" aria-label="${pctTxt(p)}"><i class="${st(p)}" style="width:${(p*100).toFixed(1)}%"></i></div>`}
 function unitSelectorHtml(PM){
   const u=activeUnit();if(!u)return "";
-  const m=PM.unitModels[u.id];
+  const m=PM.unitModels[u.id],phCnt=unitPhotoCount(u.id);
   return `<div class="unitbar"><button class="btn navbtn" data-act="prevUnit" aria-label="Previous lot" ${PM.units.length<2?"disabled":""}>${ICON.prev}</button>
    <select id="unit-switch" aria-label="Active lot">${PM.units.map(x=>{const xm=PM.unitModels[x.id];return `<option value="${esc(x.id)}" ${x.id===u.id?"selected":""}>${esc(unitTitle(x))} · ${pctTxt(xm.overall,0)}</option>`}).join("")}</select>
    <button class="btn navbtn" data-act="nextUnit" aria-label="Next lot" ${PM.units.length<2?"disabled":""}>${ICON.next}</button>
-   ${u.mirror?`<span class="badge mirror">Mirrored</span>`:""}<span class="badge ${st(m.overall)}">${esc(m.stage)}</span></div>`;
+   ${u.mirror?`<span class="badge mirror">Mirrored</span>`:""}<span class="badge ${st(m.overall)}">${esc(m.stage)}</span>
+   <button class="cam-btn ${phCnt?"has":""}" data-open-photos="lot|||" aria-label="Site photos for ${esc(unitTitle(u))}">${ICON.cam}${phCnt?`<span>${phCnt}</span>`:""}</button></div>`;
 }
 function render(){
   const PM=computeProject();
@@ -1095,7 +1282,7 @@ function render(){
       else v.innerHTML=renderSetup(PM);
     }
   }
-  renderSheet(uM);renderDock();renderMore();renderModal();layoutVars();
+  renderSheet(uM);renderDock();renderMore();renderModal();layoutVars();hydratePhotos();
 }
 function emptyState(){
   return `<div class="panel empty"><h2>Start a housing project</h2><p class="muted">Import your floor plans and BOQ once for the house model, stamp out your blocks and lots, then tick work on site offline on Android.</p><div class="row" style="justify-content:center"><button class="btn primary" data-go="setup">Import sheets and BOQ</button><button class="btn" data-act="loadSample">Try 57 sqm townhouse sample</button></div></div>`;
@@ -1128,11 +1315,11 @@ function renderUnits(PM){
   </div>`;
 
   h+=`<div class="lotgrid">${filtered.map(u=>{
-    const m=PM.unitModels[u.id],isCur=uActive&&uActive.id===u.id;
+    const m=PM.unitModels[u.id],isCur=uActive&&uActive.id===u.id,phCnt=unitPhotoCount(u.id);
     return `<div class="lotcard ${isCur?"active":""}">
       <div class="lothead"><div><div class="lotname">${esc(unitTitle(u))}</div><div class="small muted">${esc(u.variant||"Standard")}</div></div><span class="lotpct">${pctTxt(m.overall,0)}</span></div>
       ${bar(m.overall)}
-      <div class="lotmeta"><span class="badge ${st(m.overall)}">${esc(m.stage)}</span>${u.mirror?`<span class="badge mirror">Mirrored</span>`:""}</div>
+      <div class="lotmeta"><span class="badge ${st(m.overall)}">${esc(m.stage)}</span>${u.mirror?`<span class="badge mirror">Mirrored</span>`:""}${phCnt?`<span class="badge">${phCnt} photo${phCnt>1?"s":""}</span>`:""}</div>
       <div class="lotactions"><button class="btn" data-pick-unit="${esc(u.id)}" data-dest="plan">Plan</button><button class="btn" data-pick-unit="${esc(u.id)}" data-dest="checklist">Tasks</button>${PM.units.length>1?`<button class="btn iconbtn danger" data-delunit="${esc(u.id)}" aria-label="Remove ${esc(unitTitle(u))}">×</button>`:""}</div>
     </div>`;
   }).join("")}</div>`;
@@ -1624,10 +1811,11 @@ function renderChecklist(PM){
   }
   for(const c of M.enabledTrades){
     const tr=TRADES[c],part=M.parts.find(p=>p.key===c),ta=M.tActs(c),p=M.tradePct[c]||0;
+    const trPh=photosFor(u.id,"trade",c).length;
     const open=UI.openCat===c;
     h+=`<details class="grp" data-cat="${c}" ${open?"open":""}><summary>${ICON.chev}<h3>${tr.name}</h3><span class="num">${pctTxt(part?part.pct:p)}</span></summary><div class="els"><div class="elrow">
      <div class="acts">${tr.acts.map(x=>`<button class="act" aria-pressed="${!!ta[x]}" data-ttoggle="${c}" data-a="${esc(x)}"><span class="box"></span>${esc(x)}</button>${ta[x]?`<button class="datepill" data-editdate="tr|${c}|${esc(x)}" aria-label="Change date for ${esc(x)}">${fmtDate(ta[x])}</button>`:""}`).join("")}</div>
-     <div class="row" style="margin-top:4px"><button class="btn sm" data-tall="${c}" data-on="1">Mark all done</button><button class="btn sm" data-tall="${c}" data-on="0">Clear</button></div>
+     <div class="row" style="margin-top:4px"><button class="btn sm" data-tall="${c}" data-on="1">Mark all done</button><button class="btn sm" data-tall="${c}" data-on="0">Clear</button><button class="cam-btn ${trPh?"has":""}" data-open-photos="trade|${c}|${esc(tr.one)}|" aria-label="Photos for ${esc(tr.name)}">${ICON.cam}<span>Photos${trPh?" ("+trPh+")":""}</span></button></div>
     </div></div></details>`;
   }
   const other=M.lines.filter(l=>(!TYPES[l.cat]&&!TRADES[l.cat])||(TYPES[l.cat]&&!(M.byCat[l.cat]||[]).length)||(TRADES[l.cat]&&!M.enabledTrades.includes(l.cat)));
@@ -1652,6 +1840,14 @@ function openLotModal(){UI.lotModal={mode:"batch"};pushOverlayState("lot");rende
 function closeLotModal(fromPop){UI.lotModal=null;if(!fromPop)popOverlayIf("lot");render()}
 function openDateModal(kind,key,act,curDate){UI.dateModal={kind,key,act,date:curDate||today()};pushOverlayState("date");render()}
 function closeDateModal(fromPop){UI.dateModal=null;if(!fromPop)popOverlayIf("date");render()}
+function openPhotoModal(kind,targetId,targetLabel,act){
+  const u=activeUnit();if(!u)return;
+  UI.photoModal={unitId:u.id,kind:kind||"lot",targetId:targetId||"",targetLabel:targetLabel||"",act:act||"",scope:(kind&&kind!=="lot")?"item":"lot"};
+  pushOverlayState("photo");render();
+}
+function closePhotoModal(fromPop){UI.photoModal=null;if(!fromPop)popOverlayIf("photo");render()}
+function openPhotoView(phId){UI.photoView=phId;pushOverlayState("photoview");render()}
+function closePhotoView(fromPop){UI.photoView=null;if(!fromPop)popOverlayIf("photoview");render()}
 
 function renderSheet(M){
   const root=$("#sheetroot");if(!root)return;
@@ -1659,33 +1855,38 @@ function renderSheet(M){
   if(!e||!M){root.innerHTML="";return}
   const u=activeUnit();
   const t=TYPES[e.type],p=M.elPct[e.id],a=M.acts(e.id),w=M.W[e.type],tw=sum(w.w);
+  const elPh=photosFor(u.id,"el",e.id).length;
   root.innerHTML=`<div class="backdrop" data-act="closeSheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(e.label)} checklist"><div class="wrap">
    <div class="grab"></div>
    <div class="spread"><div><span class="eyebrow">${esc(unitTitle(u))} · ${t.one}</span><h2>${esc(e.label)}</h2></div><div style="text-align:right"><b class="num" style="font-size:1.5rem">${pctTxt(p)}</b><div class="small muted">${ST_LABEL[st(p)]}</div></div></div>
    ${bar(p)}
-   <div class="checks">${t.acts.map((x,i)=>`<div class="checkrow"><button class="check" aria-pressed="${!!a[x]}" data-toggle="${esc(e.id)}" data-a="${esc(x)}"><span class="box"></span><span><b>${esc(x)}</b><br><span class="small muted">${a[x]?"Done "+fmtDate(a[x]):"Not done"}</span></span><span class="small muted num">${tw?pctTxt(w.w[i]/tw,0):""}</span></button>${a[x]?`<button class="checkdate" data-editdate="el|${esc(e.id)}|${esc(x)}" aria-label="Edit date for ${esc(x)}">Date</button>`:""}</div>`).join("")}</div>
+   <div class="checks">${t.acts.map((x,i)=>{const cnt=photosFor(u.id,"el",e.id,x).length;return `<div class="checkrow"><button class="check" aria-pressed="${!!a[x]}" data-toggle="${esc(e.id)}" data-a="${esc(x)}"><span class="box"></span><span><b>${esc(x)}</b><br><span class="small muted">${a[x]?"Done "+fmtDate(a[x]):"Not done"}</span></span><span class="small muted num">${tw?pctTxt(w.w[i]/tw,0):""}</span></button>${a[x]?`<button class="checkdate" data-editdate="el|${esc(e.id)}|${esc(x)}" aria-label="Edit date for ${esc(x)}">Date</button>`:""}<button class="checkcam ${cnt?"has":""}" data-open-photos="el|${esc(e.id)}|${esc(e.label)}|${esc(x)}" aria-label="Photos for ${esc(x)}">${ICON.cam}${cnt?`<span>${cnt}</span>`:""}</button></div>`}).join("")}</div>
    <p class="small muted" style="margin:0">Activity weights come from ${w.src}.</p>
-   <div class="row"><button class="btn" data-all="${esc(e.id)}" data-on="1">Mark all done</button><button class="btn" data-all="${esc(e.id)}" data-on="0">Clear</button><span style="flex:1"></span><button class="btn primary" data-act="closeSheet">Close</button></div>
+   <div class="row"><button class="btn" data-all="${esc(e.id)}" data-on="1">Mark all done</button><button class="btn" data-all="${esc(e.id)}" data-on="0">Clear</button><button class="cam-btn ${elPh?"has":""}" data-open-photos="el|${esc(e.id)}|${esc(e.label)}|">${ICON.cam}<span>${elPh||"Photo"}</span></button><span style="flex:1"></span><button class="btn primary" data-act="closeSheet">Close</button></div>
   </div></div>`;
+}
+function photoCardHtml(ph,showUnit){
+  const u=(S.project&&S.project.units||[]).find(x=>x.id===ph.unitId);
+  const title=[(showUnit&&u)?unitTitle(u):"",ph.targetLabel||"Lot photo",ph.act].filter(Boolean).join(" · ");
+  return `<button class="photocard" data-view-photo="${esc(ph.id)}"><img data-photo-src="${esc(ph.id)}" alt="${esc(title)}"><div class="pmeta"><b>${esc(title)}</b><span>${esc(fmtDate(ph.date))}${ph.time?" "+esc(ph.time):""}</span>${ph.caption?`<span>${esc(ph.caption)}</span>`:""}</div></button>`;
 }
 function renderModal(){
   const root=$("#modalroot");if(!root)return;
+  const P=S.project||{units:[],photos:[]};
+  let html="";
   if(UI.dateModal){
     const d=UI.dateModal;
-    root.innerHTML=`<div class="backdrop" data-act="closeDateModal"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Change completion date"><div class="wrap">
+    html+=`<div class="backdrop" data-act="closeDateModal"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Change completion date"><div class="wrap">
      <div class="grab"></div><div class="spread"><h2>Completion date</h2><button class="btn" data-act="closeDateModal">Cancel</button></div>
      <div class="field"><label for="in-act-date">${esc(d.act)}</label><input id="in-act-date" type="date" value="${esc(d.date)}"></div>
      <div class="row"><button class="btn primary" data-act="saveDateModal">Save date</button></div>
     </div></div>`;
-    return;
-  }
-  if(UI.lotModal){
-    const P=S.project||{units:[]};
+  }else if(UI.lotModal){
     const blocks=[...new Set((P.units||[]).map(u=>u.block||"Blk 1"))];
     const defBlk=blocks[blocks.length-1]||"Blk 1";
     const sameBlk=(P.units||[]).filter(u=>u.block===defBlk);
     const nextNo=sameBlk.length+1;
-    root.innerHTML=`<div class="backdrop" data-act="closeLotModal"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Add lots"><div class="wrap">
+    html+=`<div class="backdrop" data-act="closeLotModal"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Add lots"><div class="wrap">
      <div class="grab"></div><div class="spread"><h2>Add lots from house model</h2><button class="btn" data-act="closeLotModal">Cancel</button></div>
      <div class="seg"><button aria-pressed="${UI.lotModal.mode==="batch"}" data-lotmode="batch">Batch block</button><button aria-pressed="${UI.lotModal.mode==="single"}" data-lotmode="single">Single lot</button></div>
      ${UI.lotModal.mode==="batch"?`
@@ -1707,9 +1908,37 @@ function renderModal(){
       <div class="row"><button class="btn primary" data-act="submitSingleLot">Add lot</button></div>
      `}
     </div></div>`;
-    return;
+  }else if(UI.photoModal){
+    const pm=UI.photoModal;
+    const u=P.units.find(x=>x.id===pm.unitId)||activeUnit();
+    const isItem=pm.kind&&pm.kind!=="lot";
+    const list=pm.scope==="item"&&isItem?photosFor(u.id,pm.kind,pm.targetId,pm.act):photosFor(u.id);
+    const title=[u?unitTitle(u):"",pm.scope==="item"?pm.targetLabel:"Site photos",pm.scope==="item"?pm.act:""].filter(Boolean).join(" · ");
+    html+=`<div class="backdrop" data-act="closePhotoModal"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Site photos"><div class="wrap">
+     <div class="grab"></div><div class="spread"><div><span class="eyebrow">Site photos</span><h2>${esc(title)}</h2></div><button class="btn" data-act="closePhotoModal">Close</button></div>
+     ${isItem?`<div class="seg"><button aria-pressed="${pm.scope==="item"}" data-phscope="item">This item (${photosFor(u.id,pm.kind,pm.targetId,pm.act).length})</button><button aria-pressed="${pm.scope==="lot"}" data-phscope="lot">All lot (${unitPhotoCount(u.id)})</button></div>`:""}
+     <div class="row">
+      <span class="btn primary file">${ICON.cam}Take photo<input type="file" id="in-photo-cam" accept="image/*" capture="environment"></span>
+      <span class="btn file">${ICON.up}From gallery<input type="file" id="in-photo-gal" accept="image/*" multiple></span>
+     </div>
+     <label class="row small"><input type="checkbox" id="chk-stamp" ${P.stampPhotos!==false?"checked":""}> Stamp lot, activity &amp; date on photo</label>
+     ${list.length?`<div class="photogrid">${list.map(ph=>photoCardHtml(ph,false)).join("")}</div>`:`<p class="small muted" style="margin:4px 0">No photos attached here yet. Photos are compressed automatically (~150 KB each) and saved offline on this phone.</p>`}
+    </div></div>`;
   }
-  root.innerHTML="";
+  if(UI.photoView){
+    const ph=(P.photos||[]).find(x=>x.id===UI.photoView);
+    if(ph){
+      const u=P.units.find(x=>x.id===ph.unitId);
+      const title=[u?unitTitle(u):"",ph.targetLabel||"Lot photo",ph.act].filter(Boolean).join(" · ");
+      html+=`<div class="lightbox" role="dialog" aria-modal="true" aria-label="Photo details">
+       <div class="lbtop"><div><b>${esc(title)}</b><div class="small" style="opacity:.75">${esc(fmtDate(ph.date))}${ph.time?" "+esc(ph.time):""}</div></div><button class="btn" data-act="closePhotoView">Close</button></div>
+       <div class="lbimg"><img data-photo-src="${esc(ph.id)}" alt="${esc(title)}"></div>
+       <input class="lbcap" id="in-ph-cap" data-phcap="${esc(ph.id)}" value="${esc(ph.caption||"")}" placeholder="Add note / caption (e.g. Slump 100mm, verified depth)…">
+       <div class="row"><button class="btn" data-phshare="${esc(ph.id)}">${ICON.up}Share / Save</button><span style="flex:1"></span><button class="btn danger" data-phdel="${esc(ph.id)}">${IC.trash}Delete</button></div>
+      </div>`;
+    }
+  }
+  root.innerHTML=html;
 }
 
 /* ---------- report ---------- */
@@ -1765,7 +1994,13 @@ function renderReport(PM){
     </tbody><tfoot><tr><td></td><td>Total</td><td class="n r">${money(totMoney)}</td><td class="n r">${pctTxt(pct)}</td><td class="n r">${money(earnMoney)}</td></tr></tfoot></table></div></div>`;
   }
   if(log.length)h+=`<div class="panel"><h3 style="margin-bottom:6px">Recent work</h3><div class="log">${log.slice(0,12).map(g=>`<div><span class="num small muted">${esc(g.date)}</span><span>${g.unitLabel?`<b>${esc(g.unitLabel)}</b> · `:""}<b>${esc(g.label)}</b> ${esc(g.act)}</span></div>`).join("")}</div></div>`;
-  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:10px"><h3>Share the report</h3><div class="row"><button class="btn" data-act="copyReport">${ICON.copy}Copy report text</button>${navigator.share?`<button class="btn" data-act="shareReport">${ICON.up}Share</button>`:""}<button class="btn" data-act="csv">${ICON.down}Download CSV</button></div></div>`;
+  const repPhotos=(isAll?(P.photos||[]).slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)):photosFor(u.id));
+  if(repPhotos.length){
+    const shown=UI.printMode?repPhotos:repPhotos.slice(0,12);
+    h+=`<div class="panel"><div class="spread" style="margin-bottom:10px"><h3>Site photos (${repPhotos.length})</h3>${!UI.printMode&&!isAll?`<button class="btn sm noprint" data-open-photos="lot|||">Manage</button>`:""}</div>
+     <div class="photogrid">${shown.map(ph=>photoCardHtml(ph,isAll)).join("")}</div></div>`;
+  }
+  h+=`<div class="panel noprint" style="display:flex;flex-direction:column;gap:10px"><h3>Share &amp; export report</h3><div class="row"><button class="btn primary" data-act="printReport">${ICON.print}Print / Save PDF</button><button class="btn" data-act="copyReport">${ICON.copy}Copy text</button>${navigator.share?`<button class="btn" data-act="shareReport">${ICON.up}Share</button>`:""}<button class="btn" data-act="csv">${ICON.down}CSV</button></div></div>`;
   return h;
 }
 
@@ -1840,9 +2075,10 @@ function renderSetup(PM){
   }
 
   // share & backup
+  const photoCnt=(P&&P.photos&&P.photos.length)||0;
   const bkpText=P&&P.lastBackupAt?"Last backup: "+new Date(P.lastBackupAt).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}):"No backup exported yet.";
-  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:10px"><div class="spread"><h3>Share and back up</h3><span class="small muted">${bkpText}</span></div><p class="small muted" style="margin:0">Everything stays on this phone offline. Export a project file regularly to keep a copy in Google Drive or share with someone else.</p>
-   <div class="row"><button class="btn primary" data-act="exportBackup" ${S.project?"":"disabled"}>${ICON.down}Export project file</button><span class="btn file">${ICON.up}Import project file<input type="file" id="in-backup"></span></div></div>`;
+  h+=`<div class="panel" style="display:flex;flex-direction:column;gap:10px"><div class="spread"><h3>Share and back up</h3><span class="small muted">${bkpText}</span></div><p class="small muted" style="margin:0">Everything stays on this phone offline. Daily backups stay light without photos; use Export with photos for a full archive.</p>
+   <div class="row"><button class="btn primary" data-act="exportBackup" ${S.project?"":"disabled"}>${ICON.down}Export project file</button>${photoCnt?`<button class="btn" data-act="exportBackupPhotos">${ICON.cam}Export with photos (${photoCnt})</button>`:""}<span class="btn file">${ICON.up}Import project file<input type="file" id="in-backup"></span></div></div>`;
 
   // danger
   const cf=UI.confirm;
@@ -1875,6 +2111,8 @@ function popOverlayIf(name){
   }catch(e){}
 }
 function closeTopOverlay(fromPop){
+  if(UI.photoView){closePhotoView(fromPop);return true}
+  if(UI.photoModal){closePhotoModal(fromPop);return true}
   if(UI.dateModal){closeDateModal(fromPop);return true}
   if(UI.lotModal){closeLotModal(fromPop);return true}
   if(UI.more){closeMore(fromPop);return true}
@@ -1897,7 +2135,8 @@ const ACTIONS={
   toggleEdit(){UI.edit?leaveEdit():enterEdit();render()},
   undo,redo,undoTick,
   undoBoq(){const u=UI.lastBoqUndo;if(!u||!S.project)return;S.project.boq=S.project.boq||[];S.project.boq.splice(Math.min(u.index,S.project.boq.length),0,u.line);UI.lastBoqUndo=null;saveProject(true);render()},
-  undoLot(){const u=UI.lastLotUndo;if(!u||!S.project)return;S.project.units.splice(Math.min(u.index,S.project.units.length),0,u.unit);if(u.prog)S.progressByUnit[u.unit.id]=u.prog;UI.unitId=u.unit.id;UI.lastLotUndo=null;saveProject(true);render()},
+  undoLot(){const u=UI.lastLotUndo;if(!u||!S.project)return;S.project.units.splice(Math.min(u.index,S.project.units.length),0,u.unit);if(u.prog)S.progressByUnit[u.unit.id]=u.prog;if(u.photos&&u.photos.length){S.project.photos=(S.project.photos||[]).concat(u.photos)}UI.unitId=u.unit.id;UI.lastLotUndo=null;saveProject(true);render()},
+  undoPhoto,
   prevUnit(){const us=(S.project&&S.project.units)||[];if(us.length<2)return;const i=us.findIndex(x=>x.id===activeUnit().id);UI.unitId=us[(i-1+us.length)%us.length].id;UI.sheet=null;render()},
   nextUnit(){const us=(S.project&&S.project.units)||[];if(us.length<2)return;const i=us.findIndex(x=>x.id===activeUnit().id);UI.unitId=us[(i+1)%us.length].id;UI.sheet=null;render()},
   delSel(){const e=findEl(UI.sel);if(!e)return;pushUndo();S.project.elements=S.project.elements.filter(x=>x.id!==e.id);Object.values(S.progressByUnit).forEach(up=>{if(up&&up.els)delete up.els[e.id]});UI.sel=null;saveProject(true);render();toast("Deleted "+(e.label||TYPES[e.type].one),{label:"Undo",act:"undo"})},
@@ -1906,6 +2145,8 @@ const ACTIONS={
   openMore,closeMore(){closeMore(false)},
   openLotModal,closeLotModal(){closeLotModal(false)},
   closeDateModal(){closeDateModal(false)},
+  closePhotoModal(){closePhotoModal(false)},
+  closePhotoView(){closePhotoView(false)},
   saveDateModal(){const d=UI.dateModal,inp=$("#in-act-date");if(d&&inp){setActivityDate(d.kind,d.key,d.act,inp.value)}closeDateModal(false)},
   submitBatchLots(){
     addBatchUnits($("#lm-blk").value,$("#lm-start").value,$("#lm-cnt").value,$("#lm-mir").checked,$("#lm-end").checked,$("#lm-end").checked);
@@ -1934,7 +2175,10 @@ const ACTIONS={
   pdfCancel(){UI.pdfPending=null;render()},
   askClear(){UI.confirm="clear";render()},askDelete(){UI.confirm="delete";render()},cancelConfirm(){UI.confirm=null;render()},
   async doClear(){UI.confirm=null;await clearAllProgress();toast("Lot progress cleared");render()},
-  doDelete:deleteProject,newProject:startNew,exportBackup,
+  doDelete:deleteProject,newProject:startNew,
+  exportBackup(){exportBackup(false)},
+  exportBackupPhotos(){exportBackup(true)},
+  async printReport(){UI.printMode=true;render();await hydratePhotos();const done=()=>{if(UI.printMode){UI.printMode=false;render()}};window.addEventListener("afterprint",done,{once:true});setTimeout(done,2500);window.print()},
   copyReport(){copyText(reportText(computeProject()),"Report copied")},
   async shareReport(){try{await navigator.share({title:(S.project&&S.project.name)||"Progress report",text:reportText(computeProject())})}catch(e){if(e&&e.name!=="AbortError")copyText(reportText(computeProject()),"Report copied")}},
   csv(){const PM=computeProject();downloadFile(fileSafe(PM.P.name)+"-progress-"+today()+".csv",reportCsv(PM),"text/csv");toast("CSV saved")},
@@ -1964,6 +2208,11 @@ document.addEventListener("click",ev=>{
   if(d.tall){setAllTrade(d.tall,d.on==="1");return}
   if(d.toggleTrade){const P=ensureProject();const s=new Set(P.enabledTrades||[]);s.has(d.toggleTrade)?s.delete(d.toggleTrade):s.add(d.toggleTrade);P.enabledTrades=[...s];saveProject(true);render();return}
   if(d.editdate){const [kind,key,...rest]=d.editdate.split("|"),act=rest.join("|"),u=activeUnit(),up=u&&unitProgObj(u.id);const cur=kind==="el"?(up&&up.els&&up.els[key]&&up.els[key].acts[act]):(up&&up.trades&&up.trades[key]&&up.trades[key].acts[act]);openDateModal(kind,key,act,cur||today());return}
+  if(d.openPhotos!=null){const [kind,tid,tlbl,...rest]=d.openPhotos.split("|");openPhotoModal(kind,tid,tlbl,rest.join("|"));return}
+  if(d.phscope&&UI.photoModal){UI.photoModal.scope=d.phscope;renderModal();hydratePhotos();return}
+  if(d.viewPhoto){openPhotoView(d.viewPhoto);return}
+  if(d.phdel){deletePhoto(d.phdel);return}
+  if(d.phshare){shareOrSavePhoto(d.phshare);return}
   if(d.sheet){openSheet(d.sheet);return}
   if(d.delline){deleteBoqLine(d.delline);return}
 });
@@ -1996,6 +2245,7 @@ document.addEventListener("input",ev=>{
   const t=ev.target;
   if(t.dataset.f){ensureProject()[t.dataset.f]=t.value;saveProject();$("#pname").textContent=S.project.name||"Untitled project";return}
   if(t.dataset.shname){const sh=(S.project&&S.project.sheets||[]).find(x=>x.id===t.dataset.shname);if(sh){sh.name=t.value.slice(0,60)||"Sheet";saveProject()}return}
+  if(t.dataset.phcap){const ph=(S.project&&S.project.photos||[]).find(x=>x.id===t.dataset.phcap);if(ph){ph.caption=t.value.slice(0,200);saveProject()}return}
   if(t.id==="sel-label"){const e=findEl(UI.sel);if(e){if(UI.labelUndo){pushUndo();UI.labelUndo=false}e.label=t.value.slice(0,12);saveProject();scheduleOverlay()}return}
   if(t.dataset.boq&&t.tagName==="INPUT"){const l=S.project.boq.find(x=>x.id===t.dataset.boq);if(l){const k=t.dataset.k;l[k]=k==="desc"?t.value.slice(0,200):k==="pct"?clamp(num(t.value),0,100):num(t.value);saveProject()}return}
 });
@@ -2005,6 +2255,8 @@ document.addEventListener("change",ev=>{
   if(t.dataset.shrep){onSheetFile(t.files[0],t.dataset.shrep);t.value="";return}
   if(t.id==="in-boq"){onBoqFile(t.files[0]);t.value="";return}
   if(t.id==="in-backup"){importBackup(t.files[0]);t.value="";return}
+  if(t.id==="in-photo-cam"||t.id==="in-photo-gal"){addSitePhotos(t.files);t.value="";return}
+  if(t.id==="chk-stamp"){ensureProject().stampPhotos=t.checked;saveProject(true);return}
   if(t.id==="proj-switch"){flushPersist();openProject(t.value);return}
   if(t.id==="unit-switch"){UI.unitId=t.value;UI.sheet=null;render();return}
   if(t.id==="f-block"){UI.blockFilter=t.value;render();return}
@@ -2017,7 +2269,7 @@ document.addEventListener("focusout",ev=>{if(UI.view==="setup"&&/INPUT/.test(ev.
 
 function route(){
   const h=location.hash.replace("#","");UI.view=["units","plan","checklist","report","setup"].includes(h)?h:"units";
-  UI.sheet=null;UI.more=false;UI.lotModal=null;UI.dateModal=null;
+  UI.sheet=null;UI.more=false;UI.lotModal=null;UI.dateModal=null;UI.photoModal=null;UI.photoView=null;
   if(UI.view!=="plan"&&UI.edit)leaveEdit(true);
   window.scrollTo(0,0);render();
 }
